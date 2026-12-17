@@ -1,0 +1,66 @@
+name: APK oluştur
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Dosyalari kontrol et
+        run: |
+          ls -la
+          test -f pubspec.yaml || (echo "HATA: pubspec.yaml deponun ana dizininde degil" && exit 1)
+          test -f lib/main.dart || (echo "HATA: lib/main.dart bulunamadi" && exit 1)
+
+      - name: Android platform dosyalari
+        run: |
+          flutter create --platforms=android --project-name kampus_rehberi --org com.kampusrehberi .
+          rm -rf test
+
+      - name: Izinleri ekle
+        run: |
+          python3 - <<'EOF'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf-8').read()
+          izinler = (
+              '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n'
+              '    <uses-permission android:name="android.permission.INTERNET" />\n'
+              '    <uses-permission android:name="android.permission.VIBRATE" />\n'
+              '    <application'
+          )
+          s = s.replace('<application', izinler, 1)
+          niyetler = (
+              '<intent><action android:name="android.speech.RecognitionService" /></intent>\n'
+              '        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>\n'
+          )
+          if '<queries>' in s:
+              s = s.replace('<queries>', '<queries>\n        ' + niyetler, 1)
+          else:
+              s = s.replace('</manifest>', '<queries>\n' + niyetler + '</queries>\n</manifest>', 1)
+          s = s.replace('android:label="kampus_rehberi"', 'android:label="Kampüs Rehberi"')
+          open(p, 'w', encoding='utf-8').write(s)
+          EOF
+
+      - name: Paketler
+        run: flutter pub get || flutter pub upgrade --major-versions
+
+      - name: APK derle
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kampus-rehberi-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
